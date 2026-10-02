@@ -49,6 +49,7 @@ from datetime import datetime, timezone
 from PIL import Image
 
 import a1_drucker
+import abo_claude
 import melde_helfer
 
 # ---------------------------------------------------------------------------
@@ -58,6 +59,17 @@ KONFIG = {
     # Modell. Eine Zeile — wer die laufenden Kosten druecken will, traegt hier
     # "claude-haiku-4-5" ein; die Aufgabe ist einfach genug dafuer.
     "modell": "claude-opus-5",
+
+    # Abo-Weg: Beurteilung primaer ueber `claude -p` (Claude-Abo) statt ueber
+    # den bezahlten API-Schluessel; faellt er aus, laeuft der bisherige SDK-Weg
+    # als Rueckfall — mit Meldung (siehe abo_claude.py). Zeitlimit je Aufruf
+    # in Sekunden.
+    "abo_zeitlimit": abo_claude.ABO_ZEITLIMIT,
+    # Der Service bricht nach TimeoutStartSec=300 ab. Beurteilung plus
+    # Gegenprobe duerfen zusammen nicht mehr als dieses Budget (Sekunden ab
+    # Laufbeginn) fuer Abo-Aufrufe verbrauchen — das Zeitlimit wird je Aufruf
+    # auf den Rest gekuerzt.
+    "abo_laufbudget": 240,
 
     # Bilder je Beurteilung und Pause dazwischen in Sekunden. Mehr Bilder
     # heisst mehr Blickwinkel aufs Werkstueck, weil das Bett zwischendurch
@@ -295,8 +307,29 @@ def zustand_text(z, hinweise):
     return "\n".join(zeilen)
 
 
-def fragen(bilder, systemprompt, text, modell):
-    """Bilder + Text an Claude schicken. Rueckgabe: dict nach SCHEMA."""
+_LAUF_START = time.monotonic()
+
+
+def _abo_melder(titel, text):
+    """Ausfall des Abo-Wegs sichtbar machen: Hinweis-Kanal + stderr/Journal."""
+    sys.stderr.write("%s: %s\n" % (titel, text))
+    try:
+        melden(titel, text, dringend=False)
+    except Exception:
+        pass            # eine fehlende Desktop-Meldung darf nie die Pruefung kippen
+
+
+def fragen_abo(bilder, systemprompt, text, modell):
+    """Abo-Weg (claude -p). Rueckgabe: dict nach SCHEMA oder None bei Ausfall
+    (dann ist bereits gemeldet)."""
+    rest = KONFIG["abo_laufbudget"] - (time.monotonic() - _LAUF_START)
+    zeitlimit = int(min(KONFIG["abo_zeitlimit"], max(30, rest)))
+    return abo_claude.abo_json(modell, systemprompt, text, bilder, SCHEMA,
+                               zeitlimit=zeitlimit, melder=_abo_melder)
+
+
+def fragen_api(bilder, systemprompt, text, modell):
+    """Bisheriger SDK-Weg mit API-Schluessel. Rueckgabe: dict nach SCHEMA."""
     import anthropic
 
     inhalt = [_bildblock(b) for b in bilder]
@@ -316,6 +349,19 @@ def fragen(bilder, systemprompt, text, modell):
                                if b.type == "text"))
     ergebnis["_tokens"] = {"ein": antwort.usage.input_tokens,
                            "aus": antwort.usage.output_tokens}
+    return ergebnis
+
+
+def fragen(bilder, systemprompt, text, modell):
+    """Bilder + Text an Claude schicken. Rueckgabe: dict nach SCHEMA, mit
+    "_weg": "abo" (Claude-Abo) oder "api" (Rueckfall, bezahlter Schluessel)."""
+    ergebnis = fragen_abo(bilder, systemprompt, text, modell)
+    if ergebnis is not None:
+        ergebnis["_weg"] = "abo"
+        return ergebnis
+    # Ausfall ist in abo_json() schon gemeldet — nie still zurueckfallen.
+    ergebnis = fragen_api(bilder, systemprompt, text, modell)
+    ergebnis["_weg"] = "api"
     return ergebnis
 
 
@@ -530,7 +576,8 @@ def lauf():
 
     eintrag = {"lage": erst["lage"], "sicherheit": erst["sicherheit"],
                "begruendung": erst["begruendung"], "drucker": kurz,
-               "hinweise": hinweise, "tokens": erst.get("_tokens")}
+               "hinweise": hinweise, "tokens": erst.get("_tokens"),
+               "weg": erst.get("_weg")}
 
     # --- 7. Gegenprobe -----------------------------------------------------
     # Nur was frische Bilder und eine skeptische Fragestellung ueberlebt,
@@ -552,6 +599,8 @@ def lauf():
                                  "begruendung": gegen["begruendung"]}
         if gegen.get("_tokens"):
             eintrag["tokens_gegenprobe"] = gegen["_tokens"]
+        if gegen.get("_weg"):
+            eintrag["weg_gegenprobe"] = gegen["_weg"]
 
         if gegen["lage"] in ALARM_LAGEN:
             alarm = True

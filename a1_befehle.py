@@ -358,17 +358,32 @@ PLATTE_SCHEMA = {
 }
 
 
+def _platte_abo_melder(titel, text):
+    """Abo-Ausfall sichtbar machen (Hinweis-Kanal + stderr) — nie still."""
+    import sys
+    sys.stderr.write("%s: %s\n" % (titel, text))
+    try:
+        import melde_helfer
+        melde_helfer.melden(melde_helfer.HINWEIS, titel, text)
+    except Exception:
+        pass
+
+
 def platte_frei(bilder=3, abstand=5, modell="claude-opus-5", ablegen=None):
     """Kamera-Freigabe: ist die Druckplatte leer?
 
     Rueckgabe: (frei, befund). `frei` ist nur dann True, wenn das Modell die
     Platte gesehen hat UND sie leer ist UND es sich dabei nicht unsicher ist.
     Jede Stoerung fuehrt zu False — die Sperre faellt zur sicheren Seite.
+
+    Die Beurteilung laeuft primaer ueber das Claude-Abo (`claude -p`, siehe
+    abo_claude.py); faellt das aus, gemeldet, ueber den API-Schluessel.
+    befund["weg"] sagt, welcher Weg lief ("abo" oder "api").
     """
     import base64
     import io
 
-    import anthropic
+    import abo_claude
     from PIL import Image
 
     roh = a1_drucker.bilder_holen(bilder, abstand)
@@ -376,7 +391,7 @@ def platte_frei(bilder=3, abstand=5, modell="claude-opus-5", ablegen=None):
         return False, {"lage": "belegt", "sicherheit": "hoch",
                        "begruendung": "Keine Kamerabilder erhalten."}
 
-    inhalt = []
+    pil_bilder = []
     # Bewusst KEIN Zuschnitt: die Freigabe wird typischerweise nach einem
     # Druckende gebraucht, und dann parkt der A1 das Bett ganz vorn — die
     # Platte fuellt das untere Bilddrittel, das der Druck-Zuschnitt der
@@ -392,26 +407,41 @@ def platte_frei(bilder=3, abstand=5, modell="claude-opus-5", ablegen=None):
         if ablegen:
             bild.save(os.path.join(ablegen, "platte_%d.jpg" % (i + 1)),
                       quality=90)
-        puffer = io.BytesIO()
-        bild.save(puffer, format="JPEG", quality=88)
-        inhalt.append({"type": "image", "source": {
-            "type": "base64", "media_type": "image/jpeg",
-            "data": base64.standard_b64encode(puffer.getvalue()).decode()}})
-    inhalt.append({"type": "text",
-                   "text": "Ist die Druckplatte leer und startbereit?"})
+        pil_bilder.append(bild)
+    frage = "Ist die Druckplatte leer und startbereit?"
 
-    try:
-        antwort = anthropic.Anthropic().messages.create(
-            model=modell, max_tokens=2000, system=PLATTE_PROMPT,
-            output_config={"effort": "low",
-                           "format": {"type": "json_schema",
-                                      "schema": PLATTE_SCHEMA}},
-            messages=[{"role": "user", "content": inhalt}])
-        befund = json.loads(next(b.text for b in antwort.content
-                                 if b.type == "text"))
-    except Exception as f:
-        return False, {"lage": "belegt", "sicherheit": "hoch",
-                       "begruendung": "Pruefung fehlgeschlagen: %s" % str(f)[:150]}
+    # --- Primaer: Abo (claude -p) -----------------------------------------
+    befund = abo_claude.abo_json(modell, PLATTE_PROMPT, frage, pil_bilder,
+                                 PLATTE_SCHEMA, melder=_platte_abo_melder)
+    if befund is not None:
+        befund["weg"] = "abo"
+    else:
+        # --- Rueckfall: SDK mit API-Schluessel (Ausfall ist gemeldet) ------
+        try:
+            import anthropic
+
+            inhalt = []
+            for bild in pil_bilder:
+                puffer = io.BytesIO()
+                bild.save(puffer, format="JPEG", quality=88)
+                inhalt.append({"type": "image", "source": {
+                    "type": "base64", "media_type": "image/jpeg",
+                    "data": base64.standard_b64encode(
+                        puffer.getvalue()).decode()}})
+            inhalt.append({"type": "text", "text": frage})
+            antwort = anthropic.Anthropic().messages.create(
+                model=modell, max_tokens=2000, system=PLATTE_PROMPT,
+                output_config={"effort": "low",
+                               "format": {"type": "json_schema",
+                                          "schema": PLATTE_SCHEMA}},
+                messages=[{"role": "user", "content": inhalt}])
+            befund = json.loads(next(b.text for b in antwort.content
+                                     if b.type == "text"))
+            befund["weg"] = "api"
+        except Exception as f:
+            return False, {"lage": "belegt", "sicherheit": "hoch",
+                           "begruendung": "Pruefung fehlgeschlagen: %s"
+                                          % str(f)[:150]}
 
     frei = befund["lage"] == "frei" and befund["sicherheit"] != "niedrig"
     return frei, befund
