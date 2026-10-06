@@ -21,10 +21,20 @@ hole() {
   printf '%s' "$wert"
 }
 
-ANTHROPIC_API_KEY="$(hole ANTHROPIC_API_KEY)"
-BAMBU_A1_IP="$(hole BAMBU_A1_IP)"
-BAMBU_A1_SERIAL="$(hole BAMBU_A1_SERIAL)"
-BAMBU_A1_ACCESS_CODE="$(hole BAMBU_A1_ACCESS_CODE)"
-export ANTHROPIC_API_KEY BAMBU_A1_IP BAMBU_A1_SERIAL BAMBU_A1_ACCESS_CODE
+# Alle vier Werte sind Pflicht; fehlt einer, bricht der Start ab (hole meldet den Namen).
+for NAME in ANTHROPIC_API_KEY BAMBU_A1_IP BAMBU_A1_SERIAL BAMBU_A1_ACCESS_CODE; do
+  WERT="$(hole "$NAME")" || exit 1
+  export "$NAME=$WERT"
+done
+unset NAME WERT
+# Preserve this wrapper's existing explicit API fallback selection.
+export BAMBULAB_ENABLE_API_FALLBACK=1
+
+# Gepinntes Druckerzertifikat (einmalig manuell: python3 a1_tls.py --pin, siehe
+# VAULT-MIGRATION.txt) als Vertrauensanker. Ohne Datei gilt nur System-Vertrauen.
+PIN_DATEI="$HOME/.local/state/project-vault/bambu/a1-ca.pem"
+if [[ -f "$PIN_DATEI" ]]; then
+  export BAMBU_A1_TLS_CA_FILE="$PIN_DATEI"
+fi
 
 exec "$BASIS/.venv/bin/python" "$BASIS/spaghetti_wache.py" "$@"
