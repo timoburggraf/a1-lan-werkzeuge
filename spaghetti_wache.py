@@ -335,7 +335,7 @@ def fragen_api(bilder, systemprompt, text, modell):
     inhalt = [_bildblock(b) for b in bilder]
     inhalt.append({"type": "text", "text": text})
 
-    antwort = anthropic.Anthropic().messages.create(
+    antwort = anthropic.Anthropic(api_key=abo_claude.vault_api_key()).messages.create(
         model=modell,
         max_tokens=2000,
         system=systemprompt,

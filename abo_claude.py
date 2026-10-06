@@ -296,3 +296,13 @@ def abo_json(modell, systemprompt, text, bilder, schema,
         return d
     finally:
         shutil.rmtree(verz, ignore_errors=True)
+
+
+def vault_api_key():
+    """Explicit API fallback only; inherited provider keys and Studio files are not sources."""
+    if os.environ.get('BAMBULAB_ENABLE_API_FALLBACK') != '1':
+        raise RuntimeError('API fallback requires explicit BAMBULAB_ENABLE_API_FALLBACK=1.')
+    from pathlib import Path
+    sys.path.insert(0, str(Path.home() / 'projects/tools/vault'))
+    from vault_client import get_secret
+    return get_secret('ANTHROPIC_API_KEY')

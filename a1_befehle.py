@@ -38,9 +38,11 @@ import json
 import os
 import re
 import ssl
+import a1_tls
 import time
 
 import a1_drucker
+import abo_claude
 
 MQTT_PORT = 8883
 FTPS_PORT = 990
@@ -91,9 +93,7 @@ class _ImplizitFTPS(ftplib.FTP_TLS):
 
 def _ftps():
     ip, _sn, code = a1_drucker.zugangsdaten()
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
+    ctx = a1_tls.tls_context()
     f = _ImplizitFTPS(context=ctx)
     try:
         f.connect(ip, FTPS_PORT, timeout=30)
@@ -281,8 +281,7 @@ def ueberspringen(ids, timeout=15):
     c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,
                     client_id="a1-befehl-%d" % os.getpid())
     c.username_pw_set("bblp", code)
-    c.tls_set(cert_reqs=ssl.CERT_NONE, tls_version=ssl.PROTOCOL_TLS_CLIENT)
-    c.tls_insecure_set(True)
+    c.tls_set_context(a1_tls.tls_context())
     c.on_connect = bei_verbindung
     c.on_message = bei_nachricht
     try:
@@ -429,7 +428,7 @@ def platte_frei(bilder=3, abstand=5, modell="claude-opus-5", ablegen=None):
                     "data": base64.standard_b64encode(
                         puffer.getvalue()).decode()}})
             inhalt.append({"type": "text", "text": frage})
-            antwort = anthropic.Anthropic().messages.create(
+            antwort = anthropic.Anthropic(api_key=abo_claude.vault_api_key()).messages.create(
                 model=modell, max_tokens=2000, system=PLATTE_PROMPT,
                 output_config={"effort": "low",
                                "format": {"type": "json_schema",
@@ -495,8 +494,7 @@ def druck_starten(dateiname, ams_fach=0, ohne_kamerafreigabe=False,
     c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,
                     client_id="a1-start-%d" % os.getpid())
     c.username_pw_set("bblp", code)
-    c.tls_set(cert_reqs=ssl.CERT_NONE, tls_version=ssl.PROTOCOL_TLS_CLIENT)
-    c.tls_insecure_set(True)
+    c.tls_set_context(a1_tls.tls_context())
     c.on_connect = bei_verbindung
     c.on_message = bei_nachricht
     try:
@@ -585,8 +583,7 @@ def _print_befehl(nutzlast, timeout=10):
     c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,
                     client_id="a1-quitt-%d" % os.getpid())
     c.username_pw_set("bblp", code)
-    c.tls_set(cert_reqs=ssl.CERT_NONE, tls_version=ssl.PROTOCOL_TLS_CLIENT)
-    c.tls_insecure_set(True)
+    c.tls_set_context(a1_tls.tls_context())
     c.on_connect = bei_verbindung
     c.on_message = bei_nachricht
     c.connect(ip, MQTT_PORT, keepalive=30)

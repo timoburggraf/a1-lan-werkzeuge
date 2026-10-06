@@ -27,6 +27,7 @@ import os
 import pathlib
 import socket
 import ssl
+import a1_tls
 import struct
 import time
 
@@ -48,30 +49,12 @@ class DruckerFehler(RuntimeError):
 #  Zugangsdaten
 # ---------------------------------------------------------------------------
 def zugangsdaten():
-    """(ip, seriennummer, zugangscode) — aus der Umgebung, sonst aus Studio."""
-    ip = os.environ.get("BAMBU_A1_IP")
-    sn = os.environ.get("BAMBU_A1_SERIAL")
-    code = os.environ.get("BAMBU_A1_ACCESS_CODE")
-    if ip and sn and code:
-        return ip, sn, code
-
-    if not STUDIO_KONF.exists():
-        raise DruckerFehler(
-            "Keine Zugangsdaten: BAMBU_A1_IP/_SERIAL/_ACCESS_CODE nicht "
-            "gesetzt und %s nicht gefunden. Ueber lauf.sh starten." % STUDIO_KONF)
-    try:
-        konf = json.loads(STUDIO_KONF.read_text())
-        codes = konf["access_code"]
-        sn2 = sn or next(iter(codes))
-        if not ip:
-            # Kein Rateversuch: eine fest verdrahtete Adresse koennte im
-            # falschen Netz einen FREMDEN Drucker ansprechen.
-            raise DruckerFehler(
-                "BAMBU_A1_IP ist nicht gesetzt. Die Adresse wird nicht "
-                "geraten — per Umgebungsvariable uebergeben (siehe README).")
-        return ip, sn2, code or codes[sn2]
-    except (KeyError, StopIteration, ValueError) as f:
-        raise DruckerFehler("Studio-Konfiguration unlesbar: %s" % f)
+    """Read the authenticated central Vault before any printer connection."""
+    import sys
+    sys.path.insert(0, str(pathlib.Path.home() / 'projects/tools/vault'))
+    from vault_client import get_secret
+    return tuple(get_secret(name) for name in
+                 ('BAMBU_A1_IP', 'BAMBU_A1_SERIAL', 'BAMBU_A1_ACCESS_CODE'))
 
 
 # ---------------------------------------------------------------------------
@@ -99,9 +82,7 @@ def bilder_holen(anzahl=1, abstand=0.0, timeout=15):
     """
     ip, _sn, code = zugangsdaten()
 
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
+    ctx = a1_tls.tls_context()
 
     bilder = []
     try:
@@ -207,8 +188,7 @@ def status(timeout=12, roh=False):
     c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,
                     client_id="spaghetti-wache-%d" % os.getpid())
     c.username_pw_set("bblp", code)
-    c.tls_set(cert_reqs=ssl.CERT_NONE, tls_version=ssl.PROTOCOL_TLS_CLIENT)
-    c.tls_insecure_set(True)
+    c.tls_set_context(a1_tls.tls_context())
     c.on_connect = bei_verbindung
     c.on_message = bei_nachricht
 
