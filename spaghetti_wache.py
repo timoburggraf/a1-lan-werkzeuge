@@ -8,10 +8,16 @@ Holt in festem Takt Kamerabilder und Zustand direkt vom Drucker (LAN, keine
 Cloud, kein Bildschirmabgriff), laesst die Bilder von Claude beurteilen und
 schlaegt bei Druckfehlern Alarm.
 
-**Diese Wache greift nicht in den Druck ein.** Sie meldet nur — ausdrueckliche
-Vorgabe Timo: bei Spaghetti erst einmal nur Alarm, kein Abbruch, weil es auch
-eine Kleinigkeit sein kann. Das Modul a1_drucker.py kennt keinen Befehl, der
-etwas am Drucker aendert.
+**Diese Wache kann einen Druck abbrechen - aber nur bei massivem, zweifach
+bestaetigtem Fehler.** Regelaenderung Timo vom 15.08.2026 (Begruendung in
+`a1_befehle.druck_stoppen`): Abgebrochen wird nur, wenn Beurteilung UND
+Gegenprobe eine der Lagen aus `ABBRUCH_LAGEN` ("spaghetti", "nichts_haftet")
+melden, mindestens Schicht `ABBRUCH_MIN_SCHICHT` erreicht ist und - bei
+`ABBRUCH_BRAUCHT_HOCH` - eine der beiden Stufen "hoch" sicher ist. Ein blosser
+Verdacht wird nie abgebrochen, sondern nur gemeldet. Das Modul a1_drucker.py
+bleibt rein lesend; der Abbruch laeuft ueber `a1_befehle`.
+(Hier stand bis 12.11.2026 "greift nicht in den Druck ein" - das galt bis
+zum 15.08.2026.)
 
 Ablauf je Lauf:
   1. Druckerzustand per MQTT holen

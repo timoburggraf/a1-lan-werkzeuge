@@ -6,8 +6,9 @@ Schreibende Befehle an den Bambu Lab A1
 
 **Achtung: Dieses Modul veraendert den Drucker.** Es ist bewusst von
 `a1_drucker.py` getrennt, damit dort die Zusage „nur lesend" gilt und die
-Spaghetti-Wache nachweislich nichts anfassen kann. Die Wache importiert
-dieses Modul nicht.
+Spaghetti-Wache ueber `a1_drucker.py` nachweislich nichts anfassen kann. Seit
+der Regelaenderung vom 15.08.2026 importiert die Wache dieses Modul an genau
+einer Stelle: fuer `druck_stoppen()` bei massivem, zweifach bestaetigtem Fehler.
 
 Enthalten ist nur, was gebraucht und geprueft wurde:
 
@@ -18,9 +19,13 @@ Enthalten ist nur, was gebraucht und geprueft wurde:
   platte_frei()   Kamera-Freigabe: ist das Druckbett leer?
   druck_starten() Druck starten — nur mit bestandener Kamera-Freigabe.
 
-Absichtlich NICHT enthalten: pausieren und abbrechen. Es soll keinen Weg
+  druck_stoppen() Laufenden Druck abbrechen - nur bei massivem, zweifach
+                  bestaetigtem Fehler (Regelaenderung Timo 15.08.2026).
+
+Absichtlich NICHT enthalten: pausieren. Fuer Kleinigkeiten soll es keinen Weg
 geben, auf dem eine Automatik einen laufenden Druck von sich aus anhaelt;
-dafuer gibt es den Druckerbildschirm. Starten ist etwas anderes und seit
+dafuer gibt es den Druckerbildschirm. (Bis 12.11.2026 stand hier, auch
+abbrechen sei nicht enthalten - das galt bis zum 15.08.2026.) Starten ist etwas anderes und seit
 14.08.2026 ausdruecklich gewuenscht (Timo: „dann sollst Du den Druck auch von
 Dir aus starten") — aber nur hinter der Kamera-Sperre: ohne nachweislich
 leere Platte faehrt hier nichts los.
