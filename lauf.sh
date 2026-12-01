@@ -22,11 +22,17 @@ hole() {
 }
 
 # Alle vier Werte sind Pflicht; fehlt einer, bricht der Start ab (hole meldet den Namen).
-for NAME in ANTHROPIC_API_KEY BAMBU_A1_IP BAMBU_A1_SERIAL BAMBU_A1_ACCESS_CODE; do
+for NAME in BAMBU_A1_IP BAMBU_A1_SERIAL BAMBU_A1_ACCESS_CODE; do
   WERT="$(hole "$NAME")" || exit 1
   export "$NAME=$WERT"
 done
 unset NAME WERT
+# Den API-Schlüssel nur auf Existenz prüfen, NICHT exportieren: die Wache holt ihn selbst aus dem
+# Vault (abo_claude.vault_api_key), Kindprozesse sollen ihn nicht erben (Vault-Härtung AP5, 01.12.2026).
+if ! python3 "$VAULT" exists ANTHROPIC_API_KEY >/dev/null 2>&1; then
+  echo "Secret 'ANTHROPIC_API_KEY' fehlt im Vault." >&2
+  exit 1
+fi
 # Preserve this wrapper's existing explicit API fallback selection.
 export BAMBULAB_ENABLE_API_FALLBACK=1
 
