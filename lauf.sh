@@ -21,7 +21,7 @@ hole() {
   printf '%s' "$wert"
 }
 
-# Alle vier Werte sind Pflicht; fehlt einer, bricht der Start ab (hole meldet den Namen).
+# Die drei Druckerwerte und der API-Schlüssel sind Pflicht; fehlt einer, bricht der Start ab.
 for NAME in BAMBU_A1_IP BAMBU_A1_SERIAL BAMBU_A1_ACCESS_CODE; do
   WERT="$(hole "$NAME")" || exit 1
   export "$NAME=$WERT"
